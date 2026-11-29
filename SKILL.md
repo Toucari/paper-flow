@@ -138,7 +138,7 @@ license: MIT
 | 能力 | 有上游 skill 时 | 没有时 |
 |---|---|---|
 | 找论文 | `find-ccfa-paper` | 按 `01-acquire.md` 手工执行 |
-| 加工精读稿 | `process-ccf-a-paper` | 按 `02-read.md` §A + `02b-craft.md` 执行（含脚本用法与踩坑修法，基本自足） |
+| 加工精读稿 | `process-ccf-a-paper` | 按 `02-read.md` §A + `02b-craft.md` 执行（`scripts/` 随附三个脚本 + 踩坑修法，可脱离上游 skill 独立跑） |
 | 八节总结 | `paper-single-summary` | 按 `04-close.md` 执行（含八节骨架） |
 | 六维评分 | `paper-value-assessment` | 按 `04-close.md` §二 执行 |
 | **复现 / 汇报** | 无 | **本 skill 独有** |

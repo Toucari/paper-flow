@@ -8,27 +8,28 @@
 
 ---
 
-## 0. 一页流程
-
-```
-① 分块通读 PDF（含附录）        → 缺陷清单 + 论文自身矛盾候选
-② dump 含表页文本层             → 表格数字真值
-③ 抽图 4× → 逐张目检 → 手工重裁  → figures/figNN.png
-④ 写精读 md（讲解级 + 四件附加物）
-⑤ 填图文 HTML（分片写 → cat → validate）
-⑥ 清理（mv 进快照目录，禁 rm）
-```
+## 0. 一页流程（与 `02-read.md` §A3 同一套六步）
 
 **每步"完成"的判据不是"文件存在"**：
 
-| 步 | 产物 | 判据 |
+| 步 | 动作 | 产物 | 判据 |
+|---|---|---|---|
+| ① | 分块通读 PDF + 译稿（含附录） | 缺陷清单 | 每条能指到页码/节号；附录也过了 |
+| ② | dump 含表页文本层 | `_tables.txt` | 每张要引的表都能在 dump 里找到；找不到 → 走 §2 的退路 |
+| ③ | **跨表审计**（`assets/table-audit.md`）**← 写稿之前做完** | 矛盾清单 | 六个动作全过；每条两处出处 + 一个判定 |
+| ④ | 修译稿（就地改，不重写） | 译稿 | 无占位表 / 脚注粘连 / 图表引用错 |
+| ⑤ | 抽图 4× → 逐张目检 → 手工重裁 | `figures/figNN.png` | PNG 数 == PDF 里 Figure 数；**每张都 Read 目检过** |
+| ⑥ | 写精读 md → 分片填 HTML → validate → 清理 | md + html | 五件套 + 四件附加物齐；`RESULT OK`；§6 五项自检全过 |
+
+**脚本（本 skill 的 `scripts/`，只依赖 pymupdf）**：
+
+| 脚本 | 用法 | 干什么 |
 |---|---|---|
-| ① | 缺陷清单 | 每条能指到页码/节号；附录也过了 |
-| ② | `_tables.txt` | 每张要引的表都能在 dump 里找到；找不到 → 走 §2 的退路 |
-| ③ | `figures/` | PNG 数 == PDF 里 Figure 数；**每张都 Read 目检过** |
-| ④ | 精读 md | 五件套（`02-read.md` §A2）+ 四件附加物（§5）齐 |
-| ⑤ | 图文 HTML | `validate_html.py` → `RESULT OK`；§6 五项自检全过 |
-| ⑥ | 干净的论文目录 | 只剩 pdf / info.md / 译稿 / md / html / figures |
+| `dump_pdf_text.py` | `<PYTHON> scripts/dump_pdf_text.py <pdf> 7-10,19 _tables.txt` | 指定页（1-based，逗号混写区间）文本层 dump |
+| `extract_figures.py` | `<PYTHON> scripts/extract_figures.py <pdf> figures/ 4` | 按 `Figure N:` / `Fig. N.` 题注抽图，默认 4× |
+| `validate_html.py` | `<PYTHON> scripts/validate_html.py <xxx_中文精读_图文版.html>` | 未闭合 / 错配 / 图缺失 / 锚点断裂，末行 `RESULT OK\|FAIL` |
+
+实测（2026-11-29，DITA-IMVC 12 页）：三个脚本都能直接跑通。`extract_figures.py` 抽 7 张，其中 **fig05 只有 232×33 px —— 只截到子图标签和图注，图形本体没进画面**，而脚本照常打印 `ok figures=7`。这就是 §3 那条"exit 0 ≠ 图对"的现场。
 
 ---
 
@@ -41,7 +42,7 @@
 | 一次写不下大文件 | 图文 HTML 超 ~50 KB 时报 `JSON_PARSE: Tool arguments are not valid JSON` | 分 4–6 片写 `_<tag>_html_p1..pN.html`，按序 `cat`；**每片以换行结尾**；拼完用 `grep -n "</table><h\|</div><h2"` 验边界没吞标签 |
 | 改既有文件被守卫拦 | Edit/Write 报"必须先 Read" | 带 `limit`/`offset` 的**部分读不算**。要么完整 Read，要么先把旧文件 `mv` 成快照，让目标路径变新 |
 | 读 PDF 一次读不完 | 工具报错或静默截断 | >10 页必须带 `pages`，每次 ≤20 页，**分块读全**。附录不能跳——超参、显著性检验、勘误、数据构成表都在附录 |
-| 相对路径层级数错 | `mv ../../../../_快照/` 落空或 overshoot | 论文目录通常在库根下 3 层（方向/会议/论文）；快照一律用**绝对路径** |
+| 相对路径层级数错 | `mv ../../../../_快照/` 落空或 overshoot | 库内论文目录实际是 **5 段**（如 `CCF-A/人工智能/CVPR/CVPR 2026/<论文>`），**别去数层级**；快照一律用绝对路径 |
 | 用无头浏览器验 HTML | 超时、白屏、拿不到结论 | 只用 `validate_html.py`（本机实测 browser 类 MCP 不可靠） |
 
 ---
@@ -90,6 +91,8 @@ out.close()                             # 只写文件，不 print 中文
 
 ### 3.1 脚本层两个常改点
 
+主命令：`<PYTHON> scripts/extract_figures.py <pdf> figures/ 4`。下面两条是它最容易改错的地方。
+
 - **题注标点因会议而异**：NeurIPS/ICLR 用冒号 `Figure 3:`，ICML/ACL 用句点 `Figure 3.`。正则要写成 `r'\s*(?:Figure|Fig\.)\s*(\d+)\s*[:.\uFF0E]'`。
   **图数返回 0，先查题注标点**，别怀疑 PDF（实测 ICML 那篇直接 `ok figures=0`）。
 - **分辨率默认 4×**，不是 3×。实测原话：「你裁剪的图片分辨率高点，别的 ai 看错了都」——这些图下游会被别的模型读，3× 会被读错。
@@ -106,7 +109,9 @@ out.close()                             # 只写文件，不 print 中文
 
 ### 3.3 手工重裁配方（列感知，八条要素）
 
-每条对应一个踩过的坑，**少一条就会出一种畸形图**：
+每条对应一个踩过的坑，**少一条就会出一种畸形图**。
+
+> ⚠️ 附带脚本是**基线版**：a（列边界取页面几何）、b（题注续行同栏）、d（页眉排除首页脚注）、g（子图标题抬高）都**没有**实现，它只做 c/e/f/h 的近似。所以脚本跑完必须目检；一旦发现吞表、吞邻栏、切子图，就按本表手工重裁，别指望改脚本一次覆盖全部会议版式。
 
 | # | 要素 | 不加会怎样（实测） |
 |---|---|---|
@@ -163,13 +168,16 @@ d[PAGE].get_pixmap(matrix=pymupdf.Matrix(4,4),
 
 ```
 \frac{a}{b} → a/b（多层嵌套改上下标或加括号）   ^\top → ᵀ      _i → <sub>i</sub>
+_X → <sub>X</sub>（大写同样）   _{ij} → <sub>ij</sub>   _\mathrm{xx} → <sub>xx</sub>
 \sum_{v=1}^{V} → Σ<sub>v=1..V</sub>            \prod → Π       \sqrt{x} → √(x)
 \mathcal{L} → ℒ    \bar{x} → x̄    \hat{y} → ŷ    \tilde{} → 组合用 ~ 或改文字
-\|X\|_F → ‖X‖_F    \odot → ⊙    \otimes → ⊗    \cdot → ·    \times → ×
+\|X\|_F → ‖X‖<sub>F</sub>    \odot → ⊙    \otimes → ⊗    \cdot → ·    \times → ×
 \le ≤   \ge ≥   \neq ≠   \approx ≈   \in ∈   \to →   \infty ∞   \partial ∂
 \alpha α \beta β \gamma γ \lambda λ \sigma σ \theta θ \mu μ \eta η \Delta Δ \Sigma Σ
 \arg\min → argmin（下面挂条件用 <sub>）        \text{...} → 直接中文/英文
 ```
+
+> **通配规则必须覆盖三类下标签**：小写字母、大写字母、`{…}` / `\mathrm{}` 包裹。只写 `_i` 一条会漏掉 `‖X‖_F`、`w_{ij}`、`\sigma_{\mathrm{noise}}` 这类，而它们在精读稿里到处都是。
 
 转完自检：
 
@@ -209,7 +217,7 @@ grep -n '\$\$\|\\frac\|\\mathcal\|\\sum\|\\top' <html>   # 期望 0 命中
 #   期望：unclosed_tags=0  mismatch_errors=0  imgs=N  missing=0  anchors_broken=0  RESULT OK
 
 # 2 图数三方对齐：figures/ 里的 PNG 数 == HTML 里 <img> 数 == PDF 里的 Figure 数
-ls figures/*.png | wc -l ; grep -c "<img" <html>
+ls figures/*.png | wc -l ; grep -o "<img" <html> | wc -l   # ⚠️ 必须 -o：grep -c 计行不计次，一行两个 <img> 会误判通过
 
 # 3 LaTeX 残留
 grep -n '\$\$\|\\frac\|\\mathcal' <html>          # 期望 0 命中

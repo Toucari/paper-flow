@@ -130,11 +130,15 @@ paper-flow/
 │   ├── 04-close.md          八节 + 六维（自包含）
 │   ├── 05-report.md         汇报与 PPT
 │   └── 06-maintain.md       库/Zotero/多机/待删
-└── assets/
-    ├── read-log.md          阅读记录（状态位 + §一 素材）
-    ├── table-audit.md       跨表审计六动作 + 矛盾清单模板
-    ├── repro-card.md        复现可行性卡
-    └── profile.example.md   路径配置模板
+├── assets/
+│   ├── read-log.md          阅读记录（状态位 + §一 素材）
+│   ├── table-audit.md       跨表审计六动作 + 矛盾清单模板
+│   ├── repro-card.md        复现可行性卡
+│   └── profile.example.md   路径配置模板
+└── scripts/                 机械步骤脚本（只依赖 pymupdf）
+    ├── dump_pdf_text.py     含表页文本层 dump
+    ├── extract_figures.py   按题注抽图（默认 4×，基线版，需目检）
+    └── validate_html.py     图文 HTML 结构 / 图 / 锚点校验
 ```
 
 ★ = 有完整方法、不依赖上游 skill 的三份。`02b-craft.md` 只在真要动手加工时加载，答疑阶段读它白占上下文。
