@@ -49,6 +49,8 @@
 
 **入库后必须查 `get_collection_details` 的 `meta.numItems`**，不能只看分类存在。
 
+> ⚠️ **但 `numItems` 单独用会骗你** —— 见下节「论文名当分类」的坑。
+
 ### 入库五步（走通过）
 
 ```
@@ -86,12 +88,86 @@ create_collection（年份）
 
 **正确姿势**：把 `zotero.sqlite` + `zotero.sqlite-wal` + `zotero.sqlite-shm` **三个一起**拷到临时目录，再正常打开（SQLite 会自动重放 WAL），读完即弃。只有"统计全库结构"才值得直读；单条查询一律走 MCP。
 
-### 入库后验收（四条）
+### 入库后验收（五条）
 
 1. 每个年份分类查 `get_collection_details` 的 `meta.numItems` **≥ 1**
-2. 导航笔记「做什么：」计数 == 「相对路径：」计数 == 篇数
-3. `INDEX.md` 用**完整标题** grep 才准 —— 简称（CPSPAN/DSIMVC）在索引里搜不到
-4. 跨机场景比 **key** 不比标题：同一篇在两台机器上，分类 key、条目 key、笔记 key 都不变，key 一致才算真同步
+2. **该年份分类下没有子分类**，尤其没有「以论文标题命名」的子分类 —— `numItems=0` 往往是条目被塞进子分类了，见 §三之二
+3. 导航笔记「做什么：」计数 == 「相对路径：」计数 == 篇数
+4. `INDEX.md` 用**完整标题** grep 才准 —— 简称（CPSPAN/DSIMVC）在索引里搜不到
+5. 跨机场景比 **key** 不比标题：同一篇在两台机器上，分类 key、条目 key、笔记 key 都不变，key 一致才算真同步
+
+---
+
+## 三之二、⛔ 已知 bug：论文名被建成分类（2026-12-03 实核）
+
+### 症状
+
+某个年份分类的 `numItems` 查出 **0**，但论文其实已经入库了。
+
+### 现场
+
+```
+人工智能
+└── TPAMI
+    ├── TPAMI 2023
+    │   ├── (1 条目) DCP                                    ← ✅ 正确
+    │   └── SimpleMKKM: Simple Multiple Kernel K-Means      ← ❌ 论文名被建成分类
+    │       └── (1 条目) SimpleMKKM 条目                     ← 条目藏在里面
+    └── TPAMI 2026
+        ├── (0 条目)                                        ← 父分类空！
+        └── Two Decades of Multi-View Clustering: ...       ← ❌ 同上
+            └── (1 条目) 该论文条目
+```
+
+对照正确的三个：`CVPR 2023` / `ICML 2022` / `AAAI 2024` 都是**条目直接挂在年份分类下**，没有论文名这一层。
+
+### 成因
+
+`create_collection` 被误用成「给论文建分类」，而不是只给「年份」建分类。
+
+### 正确约定（写死）
+
+> **分类只到「年份」一级。论文是 `item`，不是 `collection`。**
+
+Zotero 里只有两类非论文分类：`导航`（放笔记）、`待删`（待删条目暂存）。除此之外，**任何分类名等于论文标题，都是 bug**。
+
+### 校验的正确写法
+
+不能只看 `numItems`，要三条一起过：
+
+| # | 检查 | 判据 |
+|---|---|---|
+| 1 | 该年份分类**直接挂**的条目数 | == 本地该年份论文目录数 |
+| 2 | 该年份分类下有无**子分类** | 必须为 0 个 |
+| 3 | 子分类名是否等于论文标题 | 必须无一命中 |
+
+一条 SQL 全查（库被 Zotero 锁住时先 `cp zotero.sqlite /tmp/` 再查）：
+
+```sql
+SELECT c.collectionID, c.collectionName, p.collectionName AS parent,
+       COUNT(ci.itemID) AS items
+FROM collections c
+LEFT JOIN collections p ON c.parentCollectionID = p.collectionID
+LEFT JOIN collectionItems ci ON c.collectionID = ci.collectionID
+WHERE p.collectionName LIKE '%20__%'      -- 父分类是年份
+GROUP BY c.collectionID;
+```
+
+**任何输出行都说明有子分类，即 bug。**
+
+### 修复
+
+1. 条目 → 右键 `Add to Collection` 选**年份分类**
+2. 论文名分类 → 右键 `Delete Collection` → 选 **Remove Collection Only**（不删条目）
+3. 复验：重跑上面那条 SQL，应返回 0 行
+
+### 为什么这个坑危险
+
+- `numItems=0` 会被误判成「没入库」，导致重复建条目
+- 导航笔记里的相对路径与分类链错位，点进去多一层
+- 同库内结构不一致（有的年份有这层、有的没有），后续脚本按统一层级遍历会漏
+
+**这正是「别拿代理指标当本体」的又一例**：`numItems` 是代理指标，它测的是「这个分类里有没有条目」，不是「论文有没有按约定入库」。
 
 ---
 
@@ -202,6 +278,7 @@ chmod +x /tmp/psrun.sh
    - 脚本 exit 0 ≠ 产物对
    - 表结构完整 ≠ 每行有效
    - Zotero "已挂分类" ≠ 真挂上 → 查 `numItems ≥ 1`
+   - **`numItems = 0` ≠ 没入库** → 可能被塞进了「论文名子分类」（见 §三之二）
 2. **验证要走被验证者真正走的那条路**
    - 改路径 → 重跑存在性检查
    - 改 skill → **新开 session** 看列表（项目级目录不被扫描）
@@ -217,6 +294,7 @@ chmod +x /tmp/psrun.sh
 | 项目级 `.workbuddy/skills/` | skill 列表里看不到 | 必须装用户级 |
 | 测触发前不清 memory | 记忆把答案提前注入，测的不是触发能力 | 先清 `.workbuddy/memory/` |
 | Zotero 没开 | mcp 返回 0 个工具 | 让用户打开客户端 |
+| **论文名被建成分类** | 年份分类 `numItems=0`，条目藏在子分类里 | 见 §三之二：条目移回年份 → 删子分类 |
 | 笔记超 2500 字符 | 整篇静默丢失 | 拆份 + 计数校验 |
 | 目录改名只改一处 | 已总结篇数假性下跌 | 按 §二 六处全改 |
 | 复制登记册到第二台机器 | 分叉副本 | 只在完整的那台上跑 |
