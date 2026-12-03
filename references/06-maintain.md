@@ -49,7 +49,7 @@
 
 **入库后必须查 `get_collection_details` 的 `meta.numItems`**，不能只看分类存在。
 
-> ⚠️ **但 `numItems` 单独用会骗你** —— 库里两种归档结构并存，结构 A 下年份分类 `numItems=0` 是正常的。见 §三之二。
+> ⚠️ **`numItems` 不能单看** —— 条目挂在「论文名子分类」里，年份分类的 `numItems` 本来就是 0。见 §三之二。
 
 ### 入库五步（走通过）
 
@@ -90,78 +90,83 @@ create_collection（年份）
 
 ### 入库后验收（四条）
 
-1. **把子分类也算进去**：年份分类总条目（自身 + 所有子分类）== 本地该年份论文目录数。库里两种结构并存（见 §三之二），只看 `meta.numItems` 会假阴性
+1. **每篇论文都有以原文标题命名的子分类**（挂在年份分类下），论文名子分类数 == 本地论文目录数（见 §三之二）
 2. 导航笔记「做什么：」计数 == 「相对路径：」计数 == 篇数
 3. `INDEX.md` 用**完整标题** grep 才准 —— 简称（CPSPAN/DSIMVC）在索引里搜不到
 4. 跨机场景比 **key** 不比标题：同一篇在两台机器上，分类 key、条目 key、笔记 key 都不变，key 一致才算真同步
 
 ---
 
-## 三之二、⚠️ 两种归档结构并存（2026-12-03 实核，勿擅自统一）
+## 三之二、Zotero 分类结构：论文名子分类是**必须的**
 
-### 现状：库里同时存在两种结构
+### 规矩（2026-12-03 用户明确）
 
-| 结构 | 年份分类数 | 长什么样 |
-|---|---|---|
-| **A. 论文名子分类**（老，占多数） | **26** | `CVPR 2026 > SAM 3D: 3Dfy Anything in Images > 条目` |
-| **B. 条目直挂年份**（新，少数） | **4** | `CVPR 2023 > 条目` |
+> **每篇论文在 Zotero 里必须有一个「以原文标题命名的子分类」，挂在年份分类下。**
 
-结构 B 的 4 个是：`CVPR 2023` / `ICML 2022` / `AAAI 2024` / `TCSVT 2025` —— 正是 2026-11-28 那批「IMVC 五篇」入库时建的（用 `add_items_to_collection` 直接把条目挂到年份分类）。
-
-结构 A 的 26 个是更早的入库习惯（每篇论文建一个同名子分类，条目挂进去）。
-
-### ⛔ 不要做的事
-
-**不要为了"统一"把 A 改成 B，或把 B 改成 A。**
-
-2026-12-03 实测：把 `TPAMI 2023` 的 SimpleMKKM、`TPAMI 2026` 的 Two Decades 从论文名子分类移回年份分类、并软删两个子分类后，一跑全库扫描发现**26 个年份分类都是 A 结构**——只改这两个，等于把库从「A 占多数」变成「A/B 混杂且 TPAMI 特殊」，比原状更糟。已回滚。
-
-**判据：改结构前必须先数全库有几种结构、各占多少**，只看局部就动手 = 把局部当全局。
-
-### 由此产生的真实坑（这个要防）
-
-`numItems` 在不同结构下含义不同：
-
-| 结构 | 年份分类 `numItems` | 论文在哪 |
-|---|---|---|
-| A（论文名子分类） | **0** | 在子分类里 |
-| B（直挂年份） | ≥ 1 | 就在年份分类里 |
-
-所以 **`numItems=0` 既可能是"没入库"，也可能是"结构 A 的正常表现"**。单看这一个数字会误判。
-
-### 正确的校验写法
-
-不要只查年份分类的 `numItems`，要**顺着子分类算总数**：
-
-```sql
--- 每个年份分类的「含子分类在内的总条目数」
-SELECT p.collectionID, p.collectionName,
-       (SELECT COUNT(*) FROM collectionItems WHERE collectionID = p.collectionID)
-     + COALESCE((SELECT COUNT(*) FROM collectionItems ci
-                 JOIN collections c ON ci.collectionID = c.collectionID
-                 WHERE c.parentCollectionID = p.collectionID), 0) AS 总条目
-FROM collections p
-WHERE p.collectionName LIKE '%20__%'
-  AND p.collectionID NOT IN (SELECT collectionID FROM deletedCollections)
-ORDER BY p.collectionName;
+```
+CCF-A / 人工智能 / CVPR / CVPR 2026
+                                  └── SAM 3D: 3Dfy Anything in Images   ← 论文名子分类（必须）
+                                        └── 条目 + PDF 附件
 ```
 
-**判据：总条目 == 本地该年份的论文目录数**（不是 `numItems == 目录数`）。
+**不是 bug，是设计。** 这一层就是**关键词检索层**——Zotero 搜索时靠分类名命中，没有这一层就搜不到。
 
-### 如果将来要统一结构
+全库现状（2026-12-03 实核）：**55 篇论文 ↔ 55 个论文名子分类，一一对应，零遗漏**。
 
-必须**一次性全库统一**，不能逐篇改。步骤：
+### 命名规则：贴**原文标题**，用**半角标点**
 
-1. 先数清 A/B 各多少（上面的扫描 SQL）
-2. 决定统一到哪种（建议 B：分类只到年份，论文是 item 不是 collection）
-3. 在 Zotero **关闭**状态下整库改（改前 `cp zotero.sqlite*` 备份三件套）
-4. 改完 `open -a Zotero` 起一次，让它自己写回 WAL 并触发同步
-5. 复验：重跑扫描 SQL，应只剩一种结构
+| 位置 | 标点 | 例 |
+|---|---|---|
+| **Zotero 分类名** | **半角**（原文怎么写就怎么贴） | `Deep Safe Incomplete Multi-view Clustering: Theorem and Algorithm` |
+| **工作区目录名** | **全角**（Windows Explorer 不支持半角） | `Deep Safe Incomplete Multi-view Clustering： Theorem and Algorithm` |
 
-### 读库的两个实操坑
+两者**故意不同**，别去"统一"。Zotero 支持半角，直接贴原文；工作区要跨平台同步，半角标点会被 Windows 拒绝。
 
-- Zotero 运行时 `sqlite3 zotero.sqlite` 报 `database is locked (5)` —— **不要重试**，先 `cp zotero.sqlite zotero.sqlite-wal zotero.sqlite-shm /tmp/` 三件一起拷再查（SQLite 会自动重放 WAL）
-- 只拷 `.sqlite` 不拷 `-wal` 会**读到旧快照**（实测差 11 条，正是刚同步进来的）
+映射表：`:` → `：`、`?` → `？`、`!` → `！`、`"` → `”`、`<` → `＜`、`>` → `＞`、`|` → `｜`、`*` → `＊`
+
+### 入库必须做这一步
+
+`add_items_to_collection` 挂到**年份分类**是**错**的——正确做法是：
+
+```
+create_collection（年份，如 CVPR 2026）        ← 已存在则复用
+→ create_collection（论文原文标题，parent = 年份分类）   ← 这一步不能省
+→ write_item(action=create) 建条目
+→ write_item(action=import, parentItemKey) 挂 PDF
+→ add_items_to_collection（挂到【论文名子分类】，不是年份分类）
+```
+
+### 校验：三方对齐
+
+| # | 检查 | 判据 |
+|---|---|---|
+| 1 | 论文名子分类数 | == 本地论文目录数 |
+| 2 | 年份分类**直挂**条目数 | == 0（条目都在论文名子分类里） |
+| 3 | 子分类名 vs 原文标题 | 归一化标点后必须完全一致 |
+
+一条 SQL 查全库（Zotero 运行时先 `cp zotero.sqlite* /tmp/` 三件套）：
+
+```sql
+-- 论文名子分类清单
+SELECT c.collectionID, c.collectionName, p.collectionName AS 年份
+FROM collections c JOIN collections p ON c.parentCollectionID = p.collectionID
+WHERE p.collectionName LIKE '%20__%'
+  AND c.collectionID NOT IN (SELECT collectionID FROM deletedCollections)
+ORDER BY p.collectionName;
+
+-- 年份分类直挂的条目（应全为 0）
+SELECT p.collectionName, COUNT(ci.itemID)
+FROM collections p LEFT JOIN collectionItems ci ON p.collectionID = ci.collectionID
+WHERE p.collectionName LIKE '%20__%'
+  AND p.collectionID NOT IN (SELECT collectionID FROM deletedCollections)
+GROUP BY p.collectionID HAVING COUNT(ci.itemID) > 0;
+```
+
+### 读库的坑
+
+- Zotero 运行时 `sqlite3 zotero.sqlite` 报 `database is locked (5)` —— **不要重试**，`cp zotero.sqlite zotero.sqlite-wal zotero.sqlite-shm /tmp/` 三件一起拷再查
+- 只拷 `.sqlite` 不拷 `-wal` 会读到**旧快照**（实测差 11 条，正是刚同步进来的）
+- 改库前先 `osascript -e 'tell application "Zotero" to quit'`，改完 `open -a Zotero` 让它写回 WAL 并触发同步
 
 ---
 
@@ -272,7 +277,7 @@ chmod +x /tmp/psrun.sh
    - 脚本 exit 0 ≠ 产物对
    - 表结构完整 ≠ 每行有效
    - Zotero "已挂分类" ≠ 真挂上 → 查 `numItems ≥ 1`
-   - **`numItems = 0` ≠ 没入库** → 库里两种归档结构并存，结构 A（论文名子分类）下年份分类本来就是 0（见 §三之二）
+   - **`numItems = 0` ≠ 没入库** → 条目应在「论文名子分类」里，年份分类的 numItems 本来就是 0（见 §三之二）
 2. **验证要走被验证者真正走的那条路**
    - 改路径 → 重跑存在性检查
    - 改 skill → **新开 session** 看列表（项目级目录不被扫描）
@@ -288,7 +293,7 @@ chmod +x /tmp/psrun.sh
 | 项目级 `.workbuddy/skills/` | skill 列表里看不到 | 必须装用户级 |
 | 测触发前不清 memory | 记忆把答案提前注入，测的不是触发能力 | 先清 `.workbuddy/memory/` |
 | Zotero 没开 | mcp 返回 0 个工具 | 让用户打开客户端 |
-| **年份分类 `numItems=0`** | 可能是结构 A 正常表现，也可能真没入库 | 连同子分类一起数（见 §三之二），别只改局部结构 |
+| **少了论文名子分类** | Zotero 搜不到这篇（分类名是检索层） | 补建子分类，条目挂进去（见 §三之二） |
 | 笔记超 2500 字符 | 整篇静默丢失 | 拆份 + 计数校验 |
 | 目录改名只改一处 | 已总结篇数假性下跌 | 按 §二 六处全改 |
 | 复制登记册到第二台机器 | 分叉副本 | 只在完整的那台上跑 |
